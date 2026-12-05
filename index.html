@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#33373B">
+<meta name="robots" content="noindex, nofollow">
+<title>BK Kunden</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --anth:#33373B; --or:#F07D00; --bg:#F4F4F2; --karte:#fff; --text:#222; --grau:#6b6f73; --linie:#dcdcd8;
+          --gruen:#2e7d32; --rot:#c62828; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; padding:0; background:var(--bg); color:var(--text);
+               font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size:17px; }
+  header { position:sticky; top:0; z-index:5; background:var(--anth); color:#fff; padding:12px 14px;
+           display:flex; align-items:center; gap:10px; border-bottom:3px solid var(--or); }
+  header h1 { font-size:18px; margin:0; flex:1; font-weight:600; }
+  header button { background:none; border:none; color:#fff; font-size:16px; padding:6px 8px; }
+  main { padding:12px 12px 90px; max-width:720px; margin:0 auto; }
+  nav { position:fixed; bottom:0; left:0; right:0; background:var(--anth); display:flex; z-index:5;
+        padding-bottom:env(safe-area-inset-bottom); }
+  nav button { flex:1; background:none; border:none; color:#cfd2d4; padding:10px 2px 12px; font-size:13px; position:relative; }
+  nav button .ic { display:block; font-size:22px; line-height:26px; }
+  nav button.aktiv { color:#fff; border-top:3px solid var(--or); padding-top:7px; }
+  .badge { position:absolute; top:4px; right:calc(50% - 26px); background:var(--or); color:#fff; border-radius:10px;
+           font-size:12px; padding:1px 7px; font-weight:700; }
+  .karte { background:var(--karte); border-radius:10px; padding:12px 14px; margin:0 0 10px;
+           box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .karte h2 { font-size:16px; margin:0 0 8px; color:var(--anth); }
+  .liste .eintrag { display:block; width:100%; text-align:left; background:var(--karte); border:none; border-radius:10px;
+           padding:12px 14px; margin:0 0 8px; box-shadow:0 1px 2px rgba(0,0,0,.08); font-size:16px; color:var(--text); }
+  .klein { font-size:14px; color:var(--grau); }
+  label { display:block; font-size:14px; color:var(--grau); margin:10px 0 3px; }
+  input, select, textarea { width:100%; font-size:17px; padding:10px; border:1px solid var(--linie); border-radius:8px;
+           background:#fff; color:var(--text); font-family:inherit; }
+  textarea { min-height:70px; }
+  input:focus, select:focus, textarea:focus { outline:2px solid var(--or); border-color:var(--or); }
+  .knopf { display:block; width:100%; padding:13px; font-size:17px; border-radius:9px; border:none; margin:10px 0 0;
+           background:var(--or); color:#fff; font-weight:600; }
+  .knopf.zweit { background:#fff; color:var(--anth); border:1px solid var(--linie); font-weight:500; }
+  .knopf.rot { background:#fff; color:var(--rot); border:1px solid var(--rot); }
+  .reihe { display:flex; gap:8px; } .reihe > * { flex:1; }
+  .status { display:inline-block; font-size:12px; border-radius:10px; padding:2px 8px; background:#e8e8e4; color:var(--anth);
+            margin-left:6px; vertical-align:middle; }
+  .status.Anfrage, .status.Angebot { background:#fff1e0; color:#a35400; }
+  .status.Auftrag { background:#e3f0fb; color:#1c5d99; }
+  .status.beflogen, .status.Bericht { background:#e6f4e7; color:var(--gruen); }
+  .status.erledigt { background:#ececec; color:#777; }
+  .warn { background:#fff4e5; border-left:4px solid var(--or); padding:10px 12px; border-radius:6px; margin:0 0 10px; font-size:15px; }
+  .ok { background:#e9f5ea; border-left:4px solid var(--gruen); padding:10px 12px; border-radius:6px; margin:0 0 10px; font-size:15px; }
+  a.link { color:#1c5d99; text-decoration:none; }
+  .fotos { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .fotos div { position:relative; } .fotos img { width:92px; height:92px; object-fit:cover; border-radius:6px; }
+  .fotos button { position:absolute; top:2px; right:2px; background:rgba(0,0,0,.6); color:#fff; border:none;
+                  border-radius:12px; width:26px; height:26px; }
+  .pflicht::after { content:" *"; color:var(--or); }
+  /* Sperrbildschirm */
+  #sperre { position:fixed; inset:0; background:var(--anth); color:#fff; z-index:20; display:flex; flex-direction:column;
+            align-items:center; justify-content:center; padding:24px; text-align:center; }
+  #sperre img { width:90px; height:90px; border-radius:18px; margin-bottom:12px; }
+  #sperre h1 { font-size:20px; margin:0 0 4px; } #sperre p { color:#cfd2d4; margin:4px 0 14px; font-size:15px; max-width:340px; }
+  #sperre input { max-width:260px; text-align:center; font-size:26px; letter-spacing:8px; margin:6px 0; }
+  #sperre .knopf { max-width:260px; }
+  #sperre .fehler { color:#ffb4a8; min-height:22px; font-size:15px; }
+  #toast { position:fixed; left:50%; bottom:86px; transform:translateX(-50%); background:#222; color:#fff; padding:10px 16px;
+           border-radius:8px; font-size:15px; z-index:30; display:none; max-width:90%; text-align:center; }
+  .versteckt { display:none !important; }
+</style>
+</head>
+<body>
+
+<div id="sperre">
+  <img src="icon-192.png" alt="">
+  <h1>Steinberger Kunden</h1>
+  <p id="sperreText">App wird geladen …</p>
+  <input id="pin1" type="password" inputmode="numeric" autocomplete="off" maxlength="12" class="versteckt" aria-label="PIN">
+  <input id="pin2" type="password" inputmode="numeric" autocomplete="off" maxlength="12" class="versteckt" aria-label="PIN wiederholen">
+  <div class="fehler" id="sperreFehler"></div>
+  <button class="knopf versteckt" id="sperreKnopf">Entsperren</button>
+</div>
+
+<header>
+  <button id="zurueck" class="versteckt" aria-label="Zurück">‹ Zurück</button>
+  <h1 id="titel">Kunden</h1>
+  <button id="sperrenKnopf" aria-label="Sperren">🔒</button>
+</header>
+
+<main id="inhalt"></main>
+
+<nav>
+  <button data-ansicht="kunden" class="aktiv"><span class="ic">👥</span>Kunden</button>
+  <button data-ansicht="neu"><span class="ic">＋</span>Neu erfassen</button>
+  <button data-ansicht="erfassungen"><span class="ic">📤</span>Erfassungen<span class="badge versteckt" id="badge">0</span></button>
+  <button data-ansicht="mehr"><span class="ic">⚙</span>Mehr</button>
+</nav>
+
+<div id="toast"></div>
+<input type="file" id="dateiListe" class="versteckt">
+<input type="file" id="dateiFoto" accept="image/*" capture="environment" class="versteckt">
+
+<script src="app.js"></script>
+</body>
+</html>
