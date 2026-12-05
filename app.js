@@ -1,10 +1,10 @@
-// Steinberger Kunden – Handy-App zur Borkenkaefer-Auswertung (V1.1.8)
+// Steinberger Kunden – Handy-App zur Borkenkaefer-Auswertung (App 1.1.1: Kontrolle im Wald)
 // Alle Kundendaten bleiben auf dem Handy: verschluesselt (AES-GCM, Schluessel aus der PIN) in IndexedDB.
 // Uebergabe an den PC nur ueber Dateien, die der Nutzer selbst teilt (OneDrive).
 "use strict";
 
-const APP_VERSION = "1.1.0";                 // App-Version (eigene Zählung, getrennt vom PC-Programm)
-const PASST_ZU = "PC-Programm ab V1.1.8";
+const APP_VERSION = "1.1.1";                 // App-Version (eigene Zählung, getrennt vom PC-Programm)
+const PASST_ZU = "PC-Programm ab V1.1.10";
 const PBKDF2_RUNDEN = 310000;
 const SPERRE_NACH_MS = 3 * 60 * 1000;          // nach 3 Min. im Hintergrund wieder sperren
 const BAUMARTEN = ["Fichte", "Kiefer", "Tanne", "Lärche", "Douglasie", "Mischwald (Nadel/Laub)", "Laubholz", "sonstige"];
@@ -82,19 +82,21 @@ async function entschluessle(rec, key) {
 async function speichere(k, obj) { const e = await verschluessle(obj); await dbSetze({ k, iv: e.iv, ct: e.ct }); }
 
 async function ladeAlles() {
-  LISTE = null; ERF = [];
+  LISTE = null; ERF = []; KON = [];
   for (const rec of await dbAlle()) {
     if (rec.k === "pruef") continue;
     const obj = await entschluessle(rec);
     if (rec.k === "liste") LISTE = obj;
     else if (rec.k.startsWith("e:")) ERF.push(obj);
+    else if (rec.k.startsWith("k:")) KON.push(obj);
   }
   ERF.sort((a, b) => (b.erstellt || "").localeCompare(a.erstellt || ""));
+  KON.sort((a, b) => (b.erstellt || "").localeCompare(a.erstellt || ""));
 }
 
 // --------------------------------------------------------------------------- Sperrbildschirm / PIN
 function sperreZeigen(modus) {
-  SCHLUESSEL = null; LISTE = null; ERF = []; entwurf = null;
+  SCHLUESSEL = null; LISTE = null; ERF = []; KON = []; entwurf = null; kEntwurf = null;
   $("inhalt").innerHTML = "";
   const s = $("sperre"); s.classList.remove("versteckt");
   const p1 = $("pin1"), p2 = $("pin2"), k = $("sperreKnopf");
@@ -143,7 +145,7 @@ async function entsperren() {
     SCHLUESSEL = key; fehlversuche = 0;
     await ladeAlles();
     $("sperre").classList.add("versteckt");
-    verlauf = []; zeige(ungeteilt().length ? "erfassungen" : "kunden");
+    verlauf = []; zeige(ungeteilt().length + kUngeteilt().length ? "erfassungen" : "kunden");
   } catch (e) {
     fehlversuche++;
     if (fehlversuche >= 5) gesperrt_bis = Date.now() + 30000 * Math.pow(2, fehlversuche - 5);
@@ -158,7 +160,8 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // --------------------------------------------------------------------------- Navigation
-const TITEL = { kunden: "Kunden", kunde: "Kunde", neu: "Neu erfassen", erfassungen: "Erfassungen", mehr: "Mehr" };
+const TITEL = { kunden: "Kunden", kunde: "Kunde", neu: "Neu erfassen", erfassungen: "Erfassungen", mehr: "Mehr",
+  wald: "Kontrolle im Wald", stelle: "Ergebnis vor Ort" };
 function zeige(ansicht, daten, ohneVerlauf) {
   if (!SCHLUESSEL) return;
   if (!ohneVerlauf && zeige.aktuell && zeige.aktuell.ansicht !== ansicht) verlauf.push(zeige.aktuell);
@@ -167,10 +170,12 @@ function zeige(ansicht, daten, ohneVerlauf) {
   $("titel").textContent = TITEL[ansicht] || "";
   $("zurueck").classList.toggle("versteckt", verlauf.length === 0);
   document.querySelectorAll("nav button").forEach((b) =>
-    b.classList.toggle("aktiv", b.dataset.ansicht === ansicht || (ansicht === "kunde" && b.dataset.ansicht === "kunden")));
+    b.classList.toggle("aktiv", b.dataset.ansicht === ansicht ||
+      (["kunde", "wald", "stelle"].includes(ansicht) && b.dataset.ansicht === "kunden")));
   badge();
   window.scrollTo(0, 0);
-  ({ kunden: ansichtKunden, kunde: ansichtKunde, neu: ansichtNeu, erfassungen: ansichtErfassungen, mehr: ansichtMehr })[ansicht](daten);
+  ({ kunden: ansichtKunden, kunde: ansichtKunde, neu: ansichtNeu, erfassungen: ansichtErfassungen, mehr: ansichtMehr,
+     wald: ansichtWald, stelle: ansichtStelle })[ansicht](daten);
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
   if (b.dataset.ansicht === "neu") entwurf = null;
@@ -179,7 +184,8 @@ document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click
 $("zurueck").onclick = () => { const v = verlauf.pop(); if (v) zeige(v.ansicht, v.daten, true); };
 $("sperrenKnopf").onclick = () => sperreZeigen("entsperren");
 const ungeteilt = () => ERF.filter((e) => !e.geteilt);
-function badge() { const n = ungeteilt().length, b = $("badge"); b.textContent = n; b.classList.toggle("versteckt", n === 0); }
+const kUngeteilt = () => KON.filter((x) => !x.geteilt);
+function badge() { const n = ungeteilt().length + kUngeteilt().length, b = $("badge"); b.textContent = n; b.classList.toggle("versteckt", n === 0); }
 
 // --------------------------------------------------------------------------- Kunden
 function alleKunden() {
@@ -252,6 +258,10 @@ function ansichtKunde(id) {
           if (f.bericht) z += " · Bericht ✓";
         } else z += " – noch nicht beflogen";
         h += `<div class="klein" style="margin-top:4px">${z}</div>`;
+        if (f.bef_id && f.stellen && f.stellen.length) {
+          const offenN = f.stellen.filter((s) => !s.befund_art && !kontrolleZu(f.bef_id, s.track)).length;
+          h += `<button class="knopf zweit wald" data-pid="${esc(p.id)}" data-fid="${esc(f.flur_id)}">🌲 Kontrolle im Wald – ${f.stellen.length} Stelle(n)${offenN ? ", " + offenN + " offen" : ""}</button>`;
+        }
       }
       if (p.notiz) h += `<div class="klein" style="margin-top:6px;white-space:pre-wrap">${esc(p.notiz)}</div>`;
       h += `</div>`;
@@ -267,6 +277,7 @@ function ansichtKunde(id) {
     zeige("neu");
   };
   if ($("erfOeffnen")) $("erfOeffnen").onclick = () => { entwurf = JSON.parse(JSON.stringify(ERF.find((e) => e.id === k.erfassung))); zeige("neu"); };
+  m.querySelectorAll("button.wald").forEach((b) => (b.onclick = () => zeige("wald", { kid: k.id, pid: b.dataset.pid, fid: b.dataset.fid })));
 }
 
 // --------------------------------------------------------------------------- Neu erfassen
@@ -439,32 +450,42 @@ async function erfassungLoeschen(id) {
 // --------------------------------------------------------------------------- Erfassungen / Teilen
 function ansichtErfassungen() {
   const offen = ungeteilt(), geteilt = ERF.filter((e) => e.geteilt);
+  const kOffen = kUngeteilt(), kGeteilt = KON.filter((x) => x.geteilt);
   let h = "";
-  if (offen.length) {
-    h += `<div class="warn"><b>${offen.length} Erfassung(en) noch nicht an den PC geteilt.</b><br>Erst nach dem Teilen sind sie
+  if (offen.length || kOffen.length) {
+    h += `<div class="warn"><b>${offen.length + kOffen.length} Eintrag/Einträge noch nicht an den PC geteilt</b>
+      (${offen.length} Anfrage(n), ${kOffen.length} Kontrolle(n) im Wald).<br>Erst nach dem Teilen sind sie
       sicher – wird Chrome zurückgesetzt, wären sie sonst verloren.</div>
       <button class="knopf" id="teilen">📤 An PC senden (Teilen → OneDrive)</button>
       <div class="klein" style="margin:6px 2px 12px">Im Teilen-Menü „OneDrive“ wählen und den Austauschordner
-      (z. B. <i>Borkenkaefer_Handy</i>) als Ziel nehmen. Am PC dann: Menü <b>Handy → Handy-Erfassungen einlesen</b>.</div>`;
-  } else if (ERF.length) h += `<div class="ok">Alles an den PC geteilt.</div>`;
-  else h += `<div class="klein">Noch keine Erfassungen. Mit „Neu erfassen“ legen Sie eine an.</div>`;
+      (z. B. <i>Borkenkaefer_Handy</i>) als Ziel nehmen. Am PC dann: Menü <b>Handy → Handy-Erfassungen und Kontrollen einlesen</b>.</div>`;
+  } else if (ERF.length || KON.length) h += `<div class="ok">Alles an den PC geteilt.</div>`;
+  else h += `<div class="klein">Noch keine Erfassungen. Mit „Neu erfassen“ legen Sie eine an; Kontrollen im Wald beim Kunden unter „Kontrolle im Wald“.</div>`;
   const zeile = (e) => `<button class="eintrag" data-id="${esc(e.id)}"><b>${esc(e.kunde.name)}</b>
       <span class="status ${e.geteilt ? "beflogen" : "Anfrage"}">${e.geteilt ? "geteilt " + esc(isoDe(e.geteilt)) : "noch nicht geteilt"}</span>
       <div class="klein">${esc(isoDe(e.erstellt))} ${esc((e.erstellt || "").slice(11, 16))} · ${esc(e.auftrag.projektname || e.auftrag.waldort || "Anfrage")}
       ${e.auftrag.fluren ? " · Flur " + esc(e.auftrag.fluren) : ""}${e.fotos.length ? " · " + e.fotos.length + " Foto(s)" : ""}</div></button>`;
-  if (offen.length) h += `<h3 class="klein">NOCH NICHT GETEILT</h3><div class="liste">${offen.map(zeile).join("")}</div>`;
-  if (geteilt.length) h += `<h3 class="klein" style="margin-top:16px">SCHON GETEILT</h3><div class="liste">${geteilt.map(zeile).join("")}</div>
-      <button class="knopf zweit" id="aufraeumen">Geteilte Erfassungen vom Handy entfernen</button>`;
+  const kZeile = (x) => `<button class="eintrag" data-kid="${esc(x.id)}" style="border-left:5px solid ${x.befund === "ja" ? "var(--rot)" : "#999"}">
+      <b>🌲 ${esc(x.art === "neu" ? "Neue Stelle" : x.stelle_id)}</b> · ${esc(x.kunde)}
+      <span class="status ${x.geteilt ? "beflogen" : "Anfrage"}">${x.geteilt ? "geteilt " + esc(isoDe(x.geteilt)) : "noch nicht geteilt"}</span>
+      <div class="klein">${esc(befundText(x))} · Flur ${esc(x.flur)} · ${esc(isoDe(x.datum))}${x.fotos.length ? " · " + x.fotos.length + " Foto(s)" : ""}</div></button>`;
+  if (offen.length || kOffen.length) h += `<h3 class="klein">NOCH NICHT GETEILT</h3><div class="liste">${offen.map(zeile).join("")}${kOffen.map(kZeile).join("")}</div>`;
+  if (geteilt.length || kGeteilt.length) h += `<h3 class="klein" style="margin-top:16px">SCHON GETEILT</h3><div class="liste">${geteilt.map(zeile).join("")}${kGeteilt.map(kZeile).join("")}</div>
+      <button class="knopf zweit" id="aufraeumen">Geteilte Einträge vom Handy entfernen</button>`;
   $("inhalt").innerHTML = h;
-  $("inhalt").querySelectorAll(".eintrag").forEach((b) => (b.onclick = () => {
+  $("inhalt").querySelectorAll(".eintrag[data-id]").forEach((b) => (b.onclick = () => {
     entwurf = JSON.parse(JSON.stringify(ERF.find((x) => x.id === b.dataset.id))); zeige("neu");
+  }));
+  $("inhalt").querySelectorAll(".eintrag[data-kid]").forEach((b) => (b.onclick = () => {
+    kEntwurf = JSON.parse(JSON.stringify(KON.find((x) => x.id === b.dataset.kid))); zeige("stelle");
   }));
   if ($("teilen")) $("teilen").onclick = teilen;
   if ($("aufraeumen")) $("aufraeumen").onclick = async () => {
-    if (!confirm(`${geteilt.length} schon geteilte Erfassung(en) vom Handy entfernen?\n(Am PC sind sie bereits angekommen, ` +
+    if (!confirm(`${geteilt.length + kGeteilt.length} schon geteilte Einträge vom Handy entfernen?\n(Am PC sind sie bereits angekommen, ` +
       "sobald Sie sie dort eingelesen haben.)")) return;
     for (const e of geteilt) await dbLoesche("e:" + e.id);
-    ERF = ERF.filter((e) => !e.geteilt); toast("Entfernt."); zeige("erfassungen", null, true);
+    for (const x of kGeteilt) await dbLoesche("k:" + x.id);
+    ERF = ERF.filter((e) => !e.geteilt); KON = KON.filter((x) => !x.geteilt); toast("Entfernt."); zeige("erfassungen", null, true);
   };
 }
 function exportDatei(eintraege) {
@@ -478,33 +499,262 @@ async function alsGeteiltMarkieren(liste) {
   const heute = jetztLokal().slice(0, 10);
   for (const e of liste) { e.geteilt = heute; await speichere("e:" + e.id, e); }
 }
+async function kAlsGeteilt(liste) {
+  const heute = jetztLokal().slice(0, 10);
+  for (const x of liste) { x.geteilt = heute; await speichere("k:" + x.id, x); }
+}
 async function teilen() {
-  const liste = ungeteilt();
-  if (!liste.length) return;
-  const datei = exportDatei(liste);
-  window.__letzteExportDatei = datei;            // nur fuer Tests am PC
-  if (navigator.canShare && navigator.canShare({ files: [datei] })) {
+  const liste = ungeteilt(), kl = kUngeteilt();
+  if (!liste.length && !kl.length) return;
+  const dateien = [];
+  if (liste.length) dateien.push(exportDatei(liste));
+  if (kl.length) dateien.push(kontrollDatei(kl));
+  window.__letzteExportDatei = dateien[0];       // nur fuer Tests am PC
+  window.__letzteExportDateien = dateien;
+  if (navigator.canShare && navigator.canShare({ files: dateien })) {
     try {
-      await navigator.share({ files: [datei], title: "Borkenkäfer-Erfassung", text: "Erfassung für den PC" });
-      await alsGeteiltMarkieren(liste);
+      await navigator.share({ files: dateien, title: "Borkenkäfer-Erfassung", text: "Erfassung für den PC" });
+      await alsGeteiltMarkieren(liste); await kAlsGeteilt(kl);
       toast("Geteilt. Am PC jetzt einlesen.", 3500);
     } catch (err) {
       if (err && err.name === "AbortError") toast("Teilen abgebrochen – nichts verändert.");
       else toast("Teilen hat nicht geklappt: " + (err && err.message ? err.message : err), 5000);
     }
   } else {                                       // Ausweg: als Datei herunterladen
-    const a = document.createElement("a"); a.href = URL.createObjectURL(datei); a.download = datei.name;
-    document.body.appendChild(a); a.click(); a.remove();
+    for (const datei of dateien) {
+      const a = document.createElement("a"); a.href = URL.createObjectURL(datei); a.download = datei.name;
+      document.body.appendChild(a); a.click(); a.remove();
+    }
     setTimeout(async () => {
-      if (confirm("Teilen wird hier nicht unterstützt – die Datei wurde stattdessen heruntergeladen (" + datei.name +
-        ").\n\nBitte in den OneDrive-Austauschordner hochladen.\n\nAls „geteilt“ markieren?")) {
-        await alsGeteiltMarkieren(liste);
+      if (confirm("Teilen wird hier nicht unterstützt – die Datei(en) wurden stattdessen heruntergeladen (" +
+        dateien.map((d) => d.name).join(", ") + ").\n\nBitte in den OneDrive-Austauschordner hochladen.\n\nAls „geteilt“ markieren?")) {
+        await alsGeteiltMarkieren(liste); await kAlsGeteilt(kl);
       }
       zeige("erfassungen", null, true);
     }, 800);
     return;
   }
   zeige("erfassungen", null, true);
+}
+
+// --------------------------------------------------------------------------- Kontrolle im Wald (App 1.1.1)
+// Verdachtsstellen der juengsten ausgewerteten Befliegung kommen mit der Kundenliste vom PC.
+// Am Handy: Befall ja/nein (Art/Stadium freiwillig), Notiz, bis 3 Fotos, Standort; neue Stellen per GPS.
+const KAEFER = [["", "Art nicht angegeben"], ["buchdrucker", "Buchdrucker"], ["kupferstecher", "Kupferstecher"],
+  ["beide", "Buchdrucker und Kupferstecher"], ["alt", "Altbefall (Käfer schon ausgeflogen)"]];
+const STADIEN = [["", "Stadium nicht angegeben"], ["gruen", "grün – Krone noch grün (Bohrmehl, Harz)"],
+  ["rot", "rot – Krone verfärbt"], ["grau", "grau – Krone tot, Rinde fällt ab"]];
+const URSACHEN = [["", "Ursache nicht angegeben"], ["vital", "Bäume vital"], ["trocken", "Trockenstress / andere Schwächung"],
+  ["andere", "andere Ursache (Pilz, Sturm, Blitz, Wild …)"]];
+const MAX_FOTOS_KONTROLLE = 3;
+let KON = [];                                   // eigene Kontrollen [{id, erstellt, geteilt, art, ...}]
+let kEntwurf = null;                            // gerade bearbeitete Kontrolle
+let meinOrt = null;                             // letzter Standort fuer "Entfernung"
+
+function flurAus(d) {
+  const k = (LISTE && LISTE.kunden || []).find((x) => String(x.id) === String(d.kid));
+  const p = k && (k.projekte || []).find((x) => String(x.id) === String(d.pid));
+  const f = p && (p.fluren || []).find((x) => String(x.flur_id) === String(d.fid));
+  return { k, p, f };
+}
+function kontrolleZu(bef_id, track) {           // juengste eigene Kontrolle zu einer Stelle
+  return KON.filter((x) => x.art === "stelle" && String(x.bef_id) === String(bef_id) && x.track === track)
+    .sort((a, b) => (b.erstellt || "").localeCompare(a.erstellt || ""))[0];
+}
+function befundText(x) {
+  if (x.befund === "ja") {
+    const k = KAEFER.find((a) => a[0] === x.kaefer); const s = STADIEN.find((a) => a[0] === x.stadium);
+    return "Befall bestätigt" + (x.kaefer ? " – " + k[1] : "") + (x.stadium ? ", " + s[1].split(" –")[0] : "");
+  }
+  const u = URSACHEN.find((a) => a[0] === x.ursache);
+  return "Kein Befall" + (x.ursache ? " – " + u[1] : "");
+}
+function entfernung(lat, lon) {
+  if (!meinOrt) return null;
+  const r = 6371000, t = Math.PI / 180, dl = (lat - meinOrt.lat) * t, dn = (lon - meinOrt.lon) * t;
+  const a = Math.sin(dl / 2) ** 2 + Math.cos(lat * t) * Math.cos(meinOrt.lat * t) * Math.sin(dn / 2) ** 2;
+  return 2 * r * Math.asin(Math.sqrt(a));
+}
+function mText(m) { return m == null ? "" : (m < 1000 ? Math.round(m) + " m" : (m / 1000).toFixed(1).replace(".", ",") + " km"); }
+
+function ansichtWald(d) {
+  const { k, p, f } = flurAus(d);
+  const m = $("inhalt");
+  if (!f) { m.innerHTML = `<div class="warn">Flur nicht gefunden. Bitte die Kundenliste neu laden.</div>`; return; }
+  const stellen = (f.stellen || []).slice();
+  if (meinOrt) stellen.sort((a, b) => entfernung(a.lat, a.lon) - entfernung(b.lat, b.lon));
+  let h = `<div class="karte"><h2>Flur ${esc(f.flurnummer)}${f.gemarkung ? " · " + esc(f.gemarkung) : ""}</h2>
+    <div class="klein">${esc(k.name)} · ${esc(p.nr)} ${esc(p.name)}<br>Befliegung vom ${esc(isoDe(f.bef_datum))} · ${stellen.length} Stelle(n)</div>
+    <div class="reihe"><button class="knopf" id="neuHier">📍 Neue Stelle hier</button>
+      <button class="knopf zweit" id="sortOrt">${meinOrt ? "↻ Entfernung neu" : "📏 Nach Entfernung"}</button></div>
+    <div class="klein" style="margin-top:6px">„Neue Stelle hier“ = Befall, den die Auswertung nicht gemeldet hat (Standort per GPS).</div></div>`;
+  if (!stellen.length) h += `<div class="ok">Für diese Befliegung gibt es keine Verdachtsstellen.</div>`;
+  h += `<div class="liste">`;
+  for (const s of stellen) {
+    const eig = kontrolleZu(f.bef_id, s.track);
+    const farbe = s.cls === "hoch" ? "var(--rot)" : (s.cls === "vorort" ? "#7B2D8E" : "var(--or)");
+    let st = "";
+    if (eig) st = `<span class="status ${eig.befund === "ja" ? "rot" : "grau"}">${eig.befund === "ja" ? "Befall" : "kein Befall"}${eig.geteilt ? "" : " · nicht geteilt"}</span>`;
+    else if (s.befund_art) st = `<span class="status ${s.befund_art === "ja" ? "rot" : "grau"}">${s.befund_art === "ja" ? "Befall" : "kein Befall"} (PC)</span>`;
+    const e = entfernung(s.lat, s.lon);
+    h += `<div class="eintrag stelle" style="border-left:5px solid ${farbe}">
+      <b>${esc(s.id)}</b> ${esc(s.klasse)}${s.rang ? ` <span class="status prio">zuerst · ${s.rang}</span>` : ""}${st}
+      <div class="klein">${s.abnahme != null ? "Abnahme " + s.abnahme + " %" : ""}${s.flaeche_m2 ? " · ca. " + s.flaeche_m2 + " m²" : ""}${e != null ? " · <b>" + mText(e) + "</b> entfernt" : ""}</div>
+      ${eig ? `<div class="klein">Am Handy: ${esc(befundText(eig))} (${esc(isoDe(eig.datum))})</div>` : (s.befund ? `<div class="klein">Am PC: ${esc(s.befund)}${s.kontroll_datum ? " (" + esc(isoDe(s.kontroll_datum)) + ")" : ""}</div>` : "")}
+      <div class="reihe"><a class="knopf zweit klein-knopf" href="${esc(navLink(s.lat, s.lon))}" target="_blank" rel="noopener">🧭 Navigation</a>
+        <button class="knopf klein-knopf" data-track="${s.track}">${eig && !eig.geteilt ? "Ändern" : "Ergebnis eintragen"}</button></div></div>`;
+  }
+  const neue = KON.filter((x) => x.art === "neu" && String(x.bef_id) === String(f.bef_id));
+  if (neue.length) {
+    h += `<h3 class="klein" style="margin-top:14px">AM HANDY NEU ERFASST (${neue.length})</h3>`;
+    for (const x of neue) h += `<button class="eintrag" data-neu="${esc(x.id)}" style="border-left:5px solid #7B2D8E">
+      <b>Neue Stelle</b> <span class="status ${x.befund === "ja" ? "rot" : "grau"}">${x.befund === "ja" ? "Befall" : "kein Befall"}${x.geteilt ? "" : " · nicht geteilt"}</span>
+      <div class="klein">${esc(befundText(x))} · ${esc(isoDe(x.datum))}${x.genauigkeit_m ? " · GPS ±" + Math.round(x.genauigkeit_m) + " m" : ""}</div></button>`;
+  }
+  h += `</div>`;
+  m.innerHTML = h;
+  const basis = { kid: d.kid, pid: d.pid, fid: d.fid, bef_id: f.bef_id, bef_datum: f.bef_datum, kunde: k.name,
+    flur: f.flurnummer, gemarkung: f.gemarkung || "" };
+  m.querySelectorAll("button[data-track]").forEach((b) => (b.onclick = () => {
+    const s = stellen.find((x) => String(x.track) === b.dataset.track);
+    const eig = kontrolleZu(f.bef_id, s.track);
+    kEntwurf = eig && !eig.geteilt ? JSON.parse(JSON.stringify(eig))
+      : neueKontrolle(Object.assign({}, basis, { art: "stelle", track: s.track, stelle_id: s.id, klasse: s.klasse, ziel_lat: s.lat, ziel_lon: s.lon }));
+    zeige("stelle", d);
+  }));
+  m.querySelectorAll("button[data-neu]").forEach((b) => (b.onclick = () => {
+    kEntwurf = JSON.parse(JSON.stringify(KON.find((x) => x.id === b.dataset.neu))); zeige("stelle", d);
+  }));
+  $("neuHier").onclick = () => { kEntwurf = neueKontrolle(Object.assign({}, basis, { art: "neu", stelle_id: "neu" })); zeige("stelle", d); gpsKontrolle(); };
+  $("sortOrt").onclick = () => ortHolen((pos) => { meinOrt = pos; zeige("wald", d, true); });
+}
+function neueKontrolle(basis) {
+  return Object.assign({ id: null, erstellt: null, geteilt: null, befund: "", kaefer: "", stadium: "", ursache: "", notiz: "",
+    datum: jetztLokal().slice(0, 10), lat: null, lon: null, genauigkeit_m: null, fotos: [] }, basis);
+}
+function ortHolen(ok) {
+  if (!navigator.geolocation) { toast("Dieses Gerät kann keinen Standort liefern."); return; }
+  toast("Standort wird bestimmt … (unter Bäumen kann es dauern)", 4000);
+  navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }),
+    (err) => toast(err.code === 1 ? "Standort nicht erlaubt. Bitte in Chrome den Standortzugriff erlauben."
+      : "Standort konnte nicht bestimmt werden. Bitte erneut versuchen.", 4500),
+    { enableHighAccuracy: true, timeout: 30000, maximumAge: 5000 });
+}
+function ansichtStelle() {
+  const x = kEntwurf, m = $("inhalt");
+  if (!x) { zeige("kunden"); return; }
+  const nurLesen = !!x.geteilt;
+  const opt = (liste, wert) => liste.map(([v, t]) => `<option value="${esc(v)}"${v === wert ? " selected" : ""}>${esc(t)}</option>`).join("");
+  let h = "";
+  if (nurLesen) h += `<div class="ok">Am ${esc(isoDe(x.geteilt))} an den PC geteilt – nicht mehr änderbar.</div>`;
+  h += `<div class="karte"><h2>${x.art === "neu" ? "Neue Stelle (nicht gemeldet)" : esc(x.stelle_id) + " · " + esc(x.klasse || "")}</h2>
+    <div class="klein">${esc(x.kunde)} · Flur ${esc(x.flur)}${x.gemarkung ? " · " + esc(x.gemarkung) : ""} · Befliegung ${esc(isoDe(x.bef_datum))}</div>
+    ${x.art === "stelle" ? `<a class="knopf zweit" href="${esc(navLink(x.ziel_lat, x.ziel_lon))}" target="_blank" rel="noopener">🧭 Navigation zur Stelle</a>` : ""}
+    </div>
+    <div class="karte"><h2 class="pflicht">Ergebnis vor Ort</h2>
+      <div class="reihe"><button class="knopf wahl ${x.befund === "ja" ? "an-rot" : "zweit"}" id="bJa">Befall bestätigt</button>
+        <button class="knopf wahl ${x.befund === "nein" ? "an-grau" : "zweit"}" id="bNein">Kein Befall</button></div>
+      <div id="jaFelder" class="${x.befund === "ja" ? "" : "versteckt"}">
+        <label for="kKaefer">Käferart (freiwillig)</label><select id="kKaefer">${opt(KAEFER, x.kaefer)}</select>
+        <label for="kStadium">Stadium (freiwillig)</label><select id="kStadium">${opt(STADIEN, x.stadium)}</select></div>
+      <div id="neinFelder" class="${x.befund === "nein" ? "" : "versteckt"}">
+        <label for="kUrsache">Was war es? (freiwillig)</label><select id="kUrsache">${opt(URSACHEN, x.ursache)}</select></div>
+      ${feld("kDatum", "Kontrolldatum", x.datum, "date")}
+      ${feld("kNotiz", "Notiz", x.notiz, "textarea", 'placeholder="z. B. Bohrmehl an 3 Fichten, Nachbarbäume ok"')}
+      <label${x.art === "neu" ? ' class="pflicht"' : ""}>Mein Standort${x.art === "neu" ? "" : " (freiwillig)"}</label>
+      <div id="kGps" class="klein"></div>
+      ${nurLesen ? "" : `<button class="knopf zweit" id="kGpsKnopf">📍 Standort ${x.lat != null ? "neu " : ""}übernehmen</button>`}
+    </div>
+    <div class="karte"><h2>Fotos (bis ${MAX_FOTOS_KONTROLLE})</h2><div class="fotos" id="kFotos"></div>
+      ${nurLesen ? "" : `<div class="reihe"><button class="knopf zweit" id="kKamera">📷 Foto</button>
+      <button class="knopf zweit" id="kGalerie">🖼 Galerie</button></div>`}</div>`;
+  if (!nurLesen) h += `<button class="knopf" id="kSpeichern">Speichern (auf dem Handy)</button>`;
+  if (x.id) h += `<button class="knopf rot" id="kLoeschen">Eintrag löschen</button>`;
+  m.innerHTML = h;
+  if (nurLesen) m.querySelectorAll("input,select,textarea,button.wahl").forEach((e) => (e.disabled = true));
+  const lesen = () => {
+    x.kaefer = $("kKaefer").value; x.stadium = $("kStadium").value; x.ursache = $("kUrsache").value;
+    x.datum = $("kDatum").value || x.datum; x.notiz = $("kNotiz").value.trim();
+  };
+  kentwurfLesen = lesen;
+  const setze = (w) => { lesen(); x.befund = w; ansichtStelle(); };
+  $("bJa").onclick = () => setze("ja"); $("bNein").onclick = () => setze("nein");
+  kGpsZeigen(); kFotosZeigen();
+  if ($("kGpsKnopf")) $("kGpsKnopf").onclick = gpsKontrolle;
+  if ($("kKamera")) $("kKamera").onclick = () => { lesen(); kFotoWaehlen(true); };
+  if ($("kGalerie")) $("kGalerie").onclick = () => { lesen(); kFotoWaehlen(false); };
+  if ($("kSpeichern")) $("kSpeichern").onclick = () => { lesen(); kontrolleSpeichern(); };
+  if ($("kLoeschen")) $("kLoeschen").onclick = () => kontrolleLoeschen(x.id);
+}
+let kentwurfLesen = null;
+function kGpsZeigen() {
+  const x = kEntwurf, el = $("kGps"); if (!el || !x) return;
+  if (x.lat == null) { el.textContent = "noch kein Standort"; return; }
+  let t = `${x.lat.toFixed(6)}, ${x.lon.toFixed(6)} (Genauigkeit ca. ${Math.round(x.genauigkeit_m || 0)} m)`;
+  if (x.genauigkeit_m > 15) t += " – ungenau, evtl. kurz warten und neu übernehmen";
+  if (x.art === "stelle" && x.ziel_lat != null) {
+    const r = 6371000, q = Math.PI / 180, dl = (x.lat - x.ziel_lat) * q, dn = (x.lon - x.ziel_lon) * q;
+    const a = Math.sin(dl / 2) ** 2 + Math.cos(x.lat * q) * Math.cos(x.ziel_lat * q) * Math.sin(dn / 2) ** 2;
+    t += ` · ${mText(2 * r * Math.asin(Math.sqrt(a)))} von der Stelle entfernt`;
+  }
+  el.textContent = t;
+}
+function gpsKontrolle() {
+  ortHolen((pos) => {
+    if (!kEntwurf) return;
+    if (kentwurfLesen && $("kNotiz")) kentwurfLesen();
+    kEntwurf.lat = pos.lat; kEntwurf.lon = pos.lon; kEntwurf.genauigkeit_m = pos.acc; meinOrt = pos;
+    kGpsZeigen(); toast("Standort übernommen (±" + Math.round(pos.acc) + " m).");
+  });
+}
+function kFotosZeigen() {
+  const el = $("kFotos"); if (!el) return;
+  el.innerHTML = kEntwurf.fotos.map((f, i) => `<div><img src="${f.data}" alt="Foto ${i + 1}">${kEntwurf.geteilt ? "" :
+    `<button data-i="${i}" aria-label="Foto entfernen">✕</button>`}</div>`).join("") || '<span class="klein">keine Fotos</span>';
+  el.querySelectorAll("button").forEach((b) => (b.onclick = () => { kEntwurf.fotos.splice(+b.dataset.i, 1); kFotosZeigen(); }));
+}
+function kFotoWaehlen(kamera) {
+  const inp = $("dateiFoto");
+  if (kamera) inp.setAttribute("capture", "environment"); else inp.removeAttribute("capture");
+  inp.multiple = !kamera; inp.value = "";
+  inp.onchange = async () => {
+    for (const f of inp.files) {
+      if (kEntwurf.fotos.length >= MAX_FOTOS_KONTROLLE) { toast("Höchstens " + MAX_FOTOS_KONTROLLE + " Fotos je Stelle."); break; }
+      try { kEntwurf.fotos.push({ name: f.name, data: await verkleinern(f, 1600, 0.8) }); } catch (e) { toast("Foto konnte nicht gelesen werden."); }
+    }
+    kFotosZeigen();
+  };
+  inp.click();
+}
+async function kontrolleSpeichern() {
+  const x = kEntwurf;
+  if (x.befund !== "ja" && x.befund !== "nein") { toast("Bitte „Befall bestätigt“ oder „Kein Befall“ wählen."); return; }
+  if (x.art === "neu" && x.lat == null) { toast("Bei einer neuen Stelle bitte erst den Standort übernehmen."); return; }
+  if (x.befund === "nein") { x.kaefer = ""; x.stadium = ""; } else x.ursache = "";
+  if (!x.id) { x.id = neueId(); x.erstellt = jetztLokal(); }
+  await speichere("k:" + x.id, x);
+  KON = KON.filter((y) => y.id !== x.id); KON.unshift(JSON.parse(JSON.stringify(x)));
+  kEntwurf = null;
+  toast("Gespeichert. Später unter „Erfassungen“ an den PC senden.", 3200);
+  const v = verlauf.pop(); if (v) zeige(v.ansicht, v.daten, true); else zeige("erfassungen");
+}
+async function kontrolleLoeschen(id) {
+  const x = KON.find((y) => y.id === id);
+  const warn = x && !x.geteilt ? "Dieser Eintrag wurde noch NICHT an den PC geteilt und ist danach verloren.\n\n" : "";
+  if (!confirm(warn + "Eintrag wirklich vom Handy löschen?")) return;
+  await dbLoesche("k:" + id);
+  KON = KON.filter((y) => y.id !== id); kEntwurf = null;
+  toast("Gelöscht.");
+  const v = verlauf.pop(); if (v) zeige(v.ansicht, v.daten, true); else zeige("erfassungen");
+}
+function kontrollDatei(liste) {
+  const inhalt = { format: "bk-handy-kontrolle", version: 1, app: APP_VERSION, erstellt: jetztLokal(),
+    kontrollen: liste.map((x) => ({ id: x.id, erstellt: x.erstellt, art: x.art, kunde: x.kunde, flur: x.flur, gemarkung: x.gemarkung,
+      bef_id: x.bef_id, bef_datum: x.bef_datum, track: x.track == null ? null : x.track, stelle_id: x.stelle_id,
+      befund: x.befund, kaefer: x.kaefer, stadium: x.stadium, ursache: x.ursache, datum: x.datum, notiz: x.notiz,
+      lat: x.lat, lon: x.lon, genauigkeit_m: x.genauigkeit_m, fotos: x.fotos })) };
+  const name = "BK-Kontrolle_" + jetztLokal().slice(0, 16).replace("T", "_").replace(":", "-") + ".txt";
+  return new File([JSON.stringify(inhalt)], name, { type: "text/plain" });
 }
 
 // --------------------------------------------------------------------------- Mehr / Einstellungen
@@ -522,7 +772,7 @@ function ansichtMehr() {
     <div class="karte"><h2>Sicherheit</h2>
       <div class="klein">Die Daten auf diesem Handy sind mit Ihrer PIN verschlüsselt. Die App sperrt sich nach
         3 Minuten im Hintergrund. <b>PIN vergessen = Daten auf dem Handy weg</b> (Kundenliste lässt sich neu laden,
-        nicht geteilte Erfassungen nicht).</div>
+        nicht geteilte Erfassungen und Kontrollen nicht).</div>
       <button class="knopf zweit" id="pinAendern">PIN ändern</button>
       <button class="knopf zweit" id="jetztSperren">Jetzt sperren</button>
     </div>
@@ -543,8 +793,8 @@ function ansichtMehr() {
   $("pinAendern").onclick = pinAendern;
   $("jetztSperren").onclick = () => sperreZeigen("entsperren");
   $("allesWeg").onclick = async () => {
-    const n = ungeteilt().length;
-    if (!confirm((n ? `ACHTUNG: ${n} Erfassung(en) sind noch nicht geteilt und gehen verloren!\n\n` : "") +
+    const n = ungeteilt().length + kUngeteilt().length;
+    if (!confirm((n ? `ACHTUNG: ${n} Eintrag/Einträge sind noch nicht geteilt und gehen verloren!\n\n` : "") +
       "Wirklich ALLE Daten dieser App auf dem Handy löschen (Kundenliste, Erfassungen, PIN)?")) return;
     if (!confirm("Ganz sicher? Das lässt sich nicht rückgängig machen.")) return;
     await dbLeeren(); sperreZeigen("einrichten");
@@ -574,6 +824,7 @@ async function pinAendern() {
   const recs = [];                              // alles neu verschluesseln, dann in einem Rutsch schreiben
   if (LISTE) recs.push(["liste", LISTE]);
   for (const e of ERF) recs.push(["e:" + e.id, e]);
+  for (const x of KON) recs.push(["k:" + x.id, x]);
   const fertig = [];
   for (const [k, obj] of recs) { const c = await verschluessle(obj, key); fertig.push({ k, iv: c.iv, ct: c.ct }); }
   const p = await verschluessle({ ok: "bk" }, key);
