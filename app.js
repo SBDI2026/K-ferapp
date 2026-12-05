@@ -3,7 +3,8 @@
 // Uebergabe an den PC nur ueber Dateien, die der Nutzer selbst teilt (OneDrive).
 "use strict";
 
-const APP_VERSION = "H1.0 (zu Programm V1.1.8)";
+const APP_VERSION = "1.1.0";                 // App-Version (eigene Zählung, getrennt vom PC-Programm)
+const PASST_ZU = "PC-Programm ab V1.1.8";
 const PBKDF2_RUNDEN = 310000;
 const SPERRE_NACH_MS = 3 * 60 * 1000;          // nach 3 Min. im Hintergrund wieder sperren
 const BAUMARTEN = ["Fichte", "Kiefer", "Tanne", "Lärche", "Douglasie", "Mischwald (Nadel/Laub)", "Laubholz", "sonstige"];
@@ -527,7 +528,7 @@ function ansichtMehr() {
     </div>
     <div class="karte"><h2>Über diese App</h2>
       <div class="klein">Steinberger Dienstleistungen · Kunden &amp; Anfragen für die Borkenkäfer-Auswertung<br>
-        Version ${esc(APP_VERSION)}<br>Diese Seite enthält keine Kundendaten – alles bleibt auf Ihrem Handy, bis Sie es selbst teilen.</div>
+        Version ${esc(APP_VERSION)} · passt zu ${esc(PASST_ZU)}<br>Diese Seite enthält keine Kundendaten – alles bleibt auf Ihrem Handy, bis Sie es selbst teilen.</div>
       <button class="knopf rot" id="allesWeg">Alle Daten auf diesem Handy löschen</button>
     </div>`;
   $("listeLaden").onclick = () => {

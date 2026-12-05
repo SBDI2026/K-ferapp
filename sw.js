@@ -1,6 +1,6 @@
 // Offline-Speicher der App-Dateien. Bei jeder neuen App-Version CACHE hochzaehlen.
 // Kundendaten liegen NICHT hier, sondern verschluesselt in der Datenbank des Browsers (IndexedDB).
-const CACHE = "bk-kunden-h1.0.0";
+const CACHE = "bk-kunden-1.1.0";
 const FILES = ["./", "./index.html", "./app.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {
